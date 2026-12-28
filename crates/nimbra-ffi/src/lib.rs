@@ -25,6 +25,7 @@ mod dns;
 mod engine;
 mod error;
 mod filters;
+mod grouping;
 mod links;
 mod mailboxes;
 mod messages;
@@ -55,6 +56,7 @@ pub use copies::{CombinedRows, CopyOutcome, RowCopy};
 pub use dns::{DnsError, DnsResolver, MxRecord, use_dns_resolver};
 pub use engine::Engine;
 pub use error::{AppPasswordProvider, NimbraError};
+pub use grouping::{GroupOptions, SenderGroup};
 pub use links::{
     LeftList, MailtoDraft, Unsubscribe, fetch_remote_image, is_nimbra_link, leave_mailing_list,
     message_link, parse_mailto, parse_message_link, unsubscribe_action,

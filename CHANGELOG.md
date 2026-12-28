@@ -4,6 +4,10 @@ Changes to the mail engine (the `nimbra-core` crate) and its Swift API (the `Nim
 
 ## [Unreleased]
 
+### Added
+
+- **A mailbox's conversations grouped by sender.** `grouping` says whom a conversation is with (`entry_of`), which mailboxes are grouped (`groups_senders`) and looks through the mail kept in a `MailStore` (`sender_rows`, `groups`). `Engine::sender_groups` groups an inbox, a label, All Mail, Done, Trash or Spam, of one account or of every account, from the kept lists, and `Engine::sender_groups_of` groups the rows an app lists, for a list with conversations off.
+
 ## [0.1.135] - 2026-12-28
 
 ### Breaking

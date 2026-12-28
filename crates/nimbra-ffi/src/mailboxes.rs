@@ -45,7 +45,7 @@ impl Engine {
     }
 
     /// Whether an account takes part in every account's `view` (`listing::takes_part`).
-    fn lists_in_every(&self, view: View, account: &Account) -> bool {
+    pub(crate) fn lists_in_every(&self, view: View, account: &Account) -> bool {
         listing::takes_part(
             view,
             account.kind != AccountKind::Gmail,
@@ -423,7 +423,7 @@ impl Engine {
 }
 
 /// Every account's view of `mailbox`; a label has none (labels are each account's own).
-fn every_view(mailbox: &Mailbox) -> Result<View> {
+pub(crate) fn every_view(mailbox: &Mailbox) -> Result<View> {
     match mailbox.view() {
         (View::Label(_), _) => Err(NimbraError::Invalid {
             message: "Labels are each account's own.".into(),

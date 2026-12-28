@@ -26,6 +26,7 @@
 //!   from the change feed, All inboxes, the Split Inbox, labels). `mailstore`: every
 //!   thread kept in an encrypted database, paged from the store first, synced from the
 //!   change feed in every mailbox at once, searched offline and filled in the background.
+//! - `grouping`: which conversations share a row where mail is grouped by sender.
 //! - `composing`: the HTML sent, a draft's signature, what a reply or forward starts with.
 //! - `notifying`, `watching`: which new mail notifies, the badge, mark-read timing; live
 //!   updates (IMAP IDLE, the check interval).
@@ -71,6 +72,7 @@ pub mod filters;
 pub mod gmail;
 mod gmail_batch;
 pub mod graph;
+pub mod grouping;
 mod http;
 mod imap_compress;
 pub mod imap_mail;
