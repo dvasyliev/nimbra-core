@@ -4,6 +4,10 @@ Changes to the mail engine (the `nimbra-core` crate) and its Swift API (the `Nim
 
 ## [Unreleased]
 
+### Added
+
+- **A mailbox's conversations grouped by sender.** `grouping` says whom a conversation is with (`entry_of`, from the new `Cast::written_to`), which mailboxes are grouped (`groups_senders`), looks through the mail kept in a `MailStore` (`sender_rows`, `groups`) and finds a sender's older conversations on the server (`sender_page`). For the apps, `Engine::sender_groups` groups the rows a list shows, `Engine::sender_threads` pages through one sender's conversations, `ThreadRow` has `written_to`, and the preference is `Preferences::group_by_sender`, off at first and in the settings backup.
+
 ## [0.1.140] - 2026-12-29
 
 ### Breaking
