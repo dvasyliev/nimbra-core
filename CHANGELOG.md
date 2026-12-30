@@ -4,6 +4,10 @@ Changes to the mail engine (the `nimbra-core` crate) and its Swift API (the `Nim
 
 ## [Unreleased]
 
+### Fixed
+
+- The first page of each mailbox kept by an earlier version, by `listing::refresh` or in a `MailStore` (All Mail aside), is listed afresh once, so that its conversations of several messages join their sender's group without waiting for new mail.
+
 ## [0.1.142] - 2026-12-30
 
 ### Breaking
