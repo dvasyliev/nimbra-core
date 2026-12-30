@@ -2980,6 +2980,39 @@ fn rows_kept_in_an_older_format_are_listed_afresh_once_and_no_change_is_lost() {
 }
 
 #[test]
+fn a_kept_label_deleted_since_does_not_hold_up_the_relist() {
+    let fake = fake_with(&[("a", &["INBOX"], 3_000), ("c", &["Label_1"], 2_000)]);
+    let db = MailStore::temp();
+    page(&*fake, &db, View::Inbox, None, None, 10).unwrap();
+    page(&*fake, &db, View::Label(0), Some("Label_1"), None, 10).unwrap();
+    page(&*fake, &db, View::Sent, None, None, 10).unwrap();
+    let db = reopened_from_before_the_rows_format(db);
+    fake.gone_labels.lock().unwrap().push("Label_1".into());
+    // Any other failure still stops it, with all of them left to list.
+    fake.offline
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(sync(&*fake, &db, &[]).is_err());
+    let due: network::RelistDue = db.value(RELIST_DUE).unwrap().unwrap();
+    assert_eq!(due.names.len(), 3);
+    fake.offline
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+
+    assert!(sync(&*fake, &db, &[]).unwrap().relisted);
+    assert!(
+        db.value::<network::RelistDue>(RELIST_DUE)
+            .unwrap()
+            .is_none()
+    );
+    // New mail is followed again.
+    fake.add(Fake::thread("new", &["INBOX"], now_ms()));
+    changed(&fake, &["new"]);
+    assert!(!sync(&*fake, &db, &[]).unwrap().relisted);
+    let rows = ids(&db.page(View::Inbox, None, None, 10).unwrap().rows);
+    assert!(rows.contains(&"new".to_string()));
+    remove_db(&db);
+}
+
+#[test]
 fn an_older_rows_format_adds_to_a_relist_already_under_way() {
     let db = MailStore::temp();
     let fake = inbox(3);
