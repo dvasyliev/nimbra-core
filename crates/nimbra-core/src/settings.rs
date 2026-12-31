@@ -2766,7 +2766,10 @@ pub fn load_checked() -> (Settings, bool) {
     let (mut settings, read) = of_file(file.as_deref());
     settings.migrate();
     #[cfg(not(test))]
-    crate::private_net::set_route(settings.picture_route());
+    {
+        crate::private_net::set_route(settings.picture_route());
+        crate::filters::know_starred(&settings, false);
+    }
     (settings, read)
 }
 
@@ -2780,7 +2783,10 @@ fn of_file(bytes: Option<&[u8]>) -> (Settings, bool) {
 /// the disk are written as one, the newest; `flush` waits for it.
 pub fn save(settings: &Settings) -> Result<()> {
     #[cfg(not(test))]
-    crate::private_net::set_route(settings.picture_route());
+    {
+        crate::private_net::set_route(settings.picture_route());
+        crate::filters::know_starred(settings, true);
+    }
     writer().put(settings.clone());
     Ok(())
 }
