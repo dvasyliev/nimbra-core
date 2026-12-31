@@ -237,8 +237,12 @@ mod tests {
             .block_sender(id.clone(), address.into(), None, Mailbox::Inbox)
             .unwrap();
         // A restart keeps only what the settings file holds.
-        let file = serde_json::to_string(&*locked(&engine.settings)).unwrap();
-        *locked(&engine.settings) = serde_json::from_str(&file).unwrap();
+        // Under one lock: the tests alongside add their accounts meanwhile.
+        {
+            let mut settings = locked(&engine.settings);
+            let file = serde_json::to_string(&*settings).unwrap();
+            *settings = serde_json::from_str(&file).unwrap();
+        }
         engine.unblock_sender(id, address.into(), None).unwrap();
         assert!(listed(&engine, address));
         engine.unstar_sender(address.into()).unwrap();

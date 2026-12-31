@@ -1903,7 +1903,8 @@ impl Settings {
     /// starred from `now_ms`, so mail that came while off gets no star.
     pub fn set_starred_senders_on(&mut self, on: bool, now_ms: i64) {
         if on && !self.starred_senders_on {
-            for sender in &mut self.starred_senders {
+            let blocked = self.starred_blocked.iter_mut().map(|b| &mut b.sender);
+            for sender in self.starred_senders.iter_mut().chain(blocked) {
                 sender.since_ms = now_ms;
             }
         }
@@ -5197,6 +5198,18 @@ mod tests {
         settings.forget_starred_sender("kate@example.com").unwrap();
         settings.restore_starred_sender(starred(other, 2));
         assert_eq!(settings.starred_senders, []);
+    }
+
+    #[test]
+    fn a_sender_blocked_while_off_comes_back_starred_from_when_on_again() {
+        let mut settings = Settings::default();
+        settings.set_starred_senders_on(true, 1);
+        settings.star_sender("ana@example.com", 2, &[]).unwrap();
+        settings.unstar_blocked("a1", "ana@example.com");
+        settings.set_starred_senders_on(false, 3);
+        settings.set_starred_senders_on(true, 9);
+        settings.restar_unblocked("a1", "ana@example.com");
+        assert_eq!(settings.starred_senders, [starred("ana@example.com", 9)]);
     }
 
     #[test]
