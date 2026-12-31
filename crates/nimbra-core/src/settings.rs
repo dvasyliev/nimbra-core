@@ -1880,7 +1880,7 @@ impl Settings {
     /// Takes `address` off the starred senders: what was there, to put back
     /// (`restore_starred_sender`).
     pub fn forget_starred_sender(&mut self, address: &str) -> Option<StarredSender> {
-        let address = crate::remote_images::entry(address, false)?;
+        let address = starred_entry(address)?;
         self.drop_blocked_star(&address);
         let at = self
             .starred_senders
@@ -1891,7 +1891,8 @@ impl Settings {
 
     /// Puts back a sender `forget_starred_sender` took off, starred since when it was.
     pub fn restore_starred_sender(&mut self, sender: StarredSender) {
-        if !self.is_starred_sender(&sender.address)
+        if starred_entry(&sender.address).is_some()
+            && !self.is_starred_sender(&sender.address)
             && self.starred_senders.len() < MAX_STARRED_SENDERS
         {
             self.starred_senders.push(sender);
@@ -1939,7 +1940,7 @@ impl Settings {
     /// Whether `address` is on the starred senders, in any case (whatever
     /// `starred_senders_on` says).
     pub fn is_starred_sender(&self, address: &str) -> bool {
-        crate::remote_images::entry(address, false)
+        starred_entry(address)
             .is_some_and(|address| self.starred_senders.iter().any(|s| s.address == address))
     }
 
@@ -5181,6 +5182,21 @@ mod tests {
         settings.starred_senders = read;
         settings.migrate();
         assert_eq!(settings.starred_senders, [starred("bo@example.com", 2)]);
+    }
+
+    #[test]
+    fn what_is_no_address_never_matches_a_starred_sender() {
+        let mut settings = Settings::default();
+        settings.star_sender("kate@example.com", 1, &[]).unwrap();
+        let other = "\u{212a}ate@example.com";
+        assert!(!settings.is_starred_sender(other));
+        assert_eq!(settings.forget_starred_sender(other), None);
+        settings.unstar_blocked("", other);
+        settings.restore_starred_sender(starred(other, 2));
+        assert_eq!(settings.starred_senders, [starred("kate@example.com", 1)]);
+        settings.forget_starred_sender("kate@example.com").unwrap();
+        settings.restore_starred_sender(starred(other, 2));
+        assert_eq!(settings.starred_senders, []);
     }
 
     #[test]

@@ -1918,6 +1918,18 @@ mod tests {
     }
 
     #[test]
+    fn a_look_alike_of_a_starred_sender_is_not_starred() {
+        let (fake, client, store) = account();
+        starring(&[("kate@example.com", 0)]);
+        fake.add_message("t", "kate", &["INBOX", "UNREAD"], 5);
+        fake.add_message("u", "\u{212a}ate", &["INBOX", "UNREAD"], 6);
+        crate::blocking::screen(&*client, &store, fresh(&["t", "u"]));
+        assert_eq!(sweep(&*client, &store), 0);
+        assert!(message_labels(&fake, "t", "kate").contains(&"STARRED".into()));
+        assert!(!message_labels(&fake, "u", "\u{212a}ate").contains(&"STARRED".into()));
+    }
+
+    #[test]
     fn mail_that_failed_its_senders_check_is_not_starred() {
         let (fake, client, store) = account();
         starring(&[("ana@example.com", 0)]);
