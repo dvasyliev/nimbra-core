@@ -106,6 +106,7 @@ mod tests {
 
     use crate::engine::tests::{PREFERENCES, engine, fake_account};
     use crate::engine::{Engine, locked, now_ms};
+    use crate::error::NimbraError;
     use crate::types::*;
 
     fn listed(engine: &Engine, address: &str) -> bool {
@@ -122,6 +123,12 @@ mod tests {
         assert!(engine.star_sender(format!("Ana <{address}>")).unwrap());
         assert!(!engine.star_sender(address.into()).unwrap());
         assert!(engine.star_sender("stars@example.org".into()).is_err());
+        let hidden = "an\u{202e}a@stars.example";
+        assert!(matches!(
+            engine.star_sender(hidden.into()),
+            Err(NimbraError::Invalid { message }) if message == "That is not an email address."
+        ));
+        assert!(!engine.is_starred_sender(hidden.into()));
         engine.set_preferences(engine.preferences()).unwrap();
         assert!(engine.is_starred_sender(address.into()));
 

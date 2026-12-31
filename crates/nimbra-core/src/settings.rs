@@ -1854,10 +1854,10 @@ impl Settings {
     }
 
     /// Puts `address` on the starred senders, from `now_ms` on: whether it was not there
-    /// yet. Refused for what is no address, one of the user's `own` (`grouping::is_own`),
-    /// and when the list is full.
+    /// yet. Refused for what `mail::is_address` refuses, one of the user's `own`
+    /// (`grouping::is_own`), and when the list is full.
     pub fn star_sender(&mut self, address: &str, now_ms: i64, own: &[String]) -> Result<bool> {
-        let Some(address) = crate::remote_images::entry(address, false) else {
+        let Some(address) = starred_entry(address) else {
             bail!("That is not an email address.");
         };
         if crate::grouping::is_own(&address, own) {
@@ -2783,12 +2783,20 @@ impl Settings {
     }
 }
 
+/// What the starred senders keep for `address`: in lower case, or `None` for one that
+/// `mail::is_address` refuses (hidden or look-alike characters, too long), as menus and
+/// Settings show it. Checked before lower case, which turns some letters into ASCII.
+fn starred_entry(address: &str) -> Option<String> {
+    let address = address.trim();
+    crate::mail::is_address(address).then(|| address.to_lowercase())
+}
+
 /// The starred senders as kept: each an address in lower case, once, at most
 /// `MAX_STARRED_SENDERS`.
 pub(crate) fn normalize_starred(senders: &[StarredSender]) -> Vec<StarredSender> {
     let mut kept = Settings::default();
     for sender in senders {
-        if let Some(address) = crate::remote_images::entry(&sender.address, false) {
+        if let Some(address) = starred_entry(&sender.address) {
             kept.restore_starred_sender(StarredSender {
                 address,
                 since_ms: sender.since_ms,
@@ -5145,6 +5153,34 @@ mod tests {
         settings.restore_starred_sender(gone.clone());
         settings.restore_starred_sender(gone);
         assert_eq!(settings.starred_senders, [starred("ana@example.com", 5)]);
+    }
+
+    #[test]
+    fn a_starred_sender_is_only_an_address_that_can_be_shown() {
+        let long = format!("{}@example.com", "a".repeat(5000));
+        let refused = [
+            "ana\u{202e}@example.com",
+            "an\u{200b}a@example.com",
+            "ana@exam\u{2066}ple.com",
+            "аna@example.com",
+            "\u{212a}ate@example.com",
+            long.as_str(),
+        ];
+        let mut settings = Settings::default();
+        for address in refused {
+            assert!(
+                settings.star_sender(address, 1, &[]).is_err(),
+                "{address:?}"
+            );
+        }
+        assert_eq!(settings.starred_senders, []);
+
+        let mut read: Vec<StarredSender> = refused.iter().map(|a| starred(a, 1)).collect();
+        read.push(starred("Bo@Example.com", 2));
+        assert_eq!(normalize_starred(&read), [starred("bo@example.com", 2)]);
+        settings.starred_senders = read;
+        settings.migrate();
+        assert_eq!(settings.starred_senders, [starred("bo@example.com", 2)]);
     }
 
     #[test]
