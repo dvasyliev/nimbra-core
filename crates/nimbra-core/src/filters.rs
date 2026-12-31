@@ -169,6 +169,11 @@ pub struct Kept {
     /// (ms): the next looks at mail from then on, and a little before (`LOOK_BACK_MS`).
     #[serde(default)]
     swept_ms: i64,
+    /// When this device first looked at the account's new mail (ms): no star for a starred
+    /// sender goes on mail from before, which a new device or an account added again found
+    /// there.
+    #[serde(default)]
+    seen_ms: i64,
 }
 
 /// The account's filters, in order. Blocking (disk).
@@ -836,8 +841,18 @@ impl Judge {
     /// none that can tell now.
     /// Blocking (disk; network when a search says `me`: the account's addresses).
     fn load(client: &mail::Client, store: &Store) -> Option<(Judge, Kept)> {
-        let kept = load(store);
-        let senders = starred_now();
+        let mut kept = load(store);
+        if kept.seen_ms == 0 {
+            kept.seen_ms = chrono::Utc::now().timestamp_millis();
+            let saved = store.update(KEY, |k: &mut Kept| k.seen_ms = kept.seen_ms);
+            if saved.is_err() {
+                eprintln!("nimbra: could not save what the filters did");
+            }
+        }
+        let mut senders = starred_now();
+        for sender in &mut senders {
+            sender.since_ms = sender.since_ms.max(kept.seen_ms);
+        }
         if kept.filters.is_empty() && senders.is_empty() {
             return None;
         }
@@ -1209,7 +1224,11 @@ mod tests {
     fn account() -> (Arc<Fake>, Arc<mail::Client>, Store) {
         let fake = Fake::new("me@example.com");
         let client: Arc<mail::Client> = fake.clone();
-        (fake, client, Store::temp())
+        let store = Store::temp();
+        store
+            .update(KEY, |kept: &mut Kept| kept.seen_ms = 1)
+            .unwrap();
+        (fake, client, store)
     }
 
     /// Saves a filter made long ago, so the fake's old mail is new to it.
@@ -1989,5 +2008,16 @@ mod tests {
         crate::blocking::screen(&*client, &store, fresh(&["ana", "bo"]));
         sweep(&*client, &store);
         assert!(!starred(&fake, "ana") && !starred(&fake, "bo"));
+    }
+
+    #[test]
+    fn an_account_new_to_this_device_gets_no_star_on_mail_already_there() {
+        let (fake, client, _) = account();
+        let store = Store::temp();
+        starring(&[("ana@example.com", 1)]);
+        let month_ago = chrono::Utc::now().timestamp_millis() - FURTHEST_MS;
+        fake.add(Fake::thread("ana", &["INBOX"], month_ago));
+        sweep(&*client, &store);
+        assert!(!starred(&fake, "ana"));
     }
 }

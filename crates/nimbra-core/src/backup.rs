@@ -601,16 +601,19 @@ impl Preferences {
     /// Puts these preferences in `settings`, each held to what Settings offers.
     fn put(&self, settings: &mut Settings) {
         let starred = settings.starred_senders.clone();
+        let was_on = settings.starred_senders_on;
         self.copy(settings);
-        // One starred here already stays starred since when it was.
+        // One starred here already stays starred since when it was, one new here since now:
+        // mail already in this device's mailboxes is left as it is.
+        let now = chrono::Utc::now().timestamp_millis();
         for sender in &mut settings.starred_senders {
-            if let Some(here) = starred
+            sender.since_ms = starred
                 .iter()
                 .find(|s| s.address.eq_ignore_ascii_case(&sender.address))
-            {
-                sender.since_ms = here.since_ms;
-            }
+                .map_or(now, |here| here.since_ms);
         }
+        let on = std::mem::replace(&mut settings.starred_senders_on, was_on);
+        settings.set_starred_senders_on(on, now);
         settings.starred_senders = crate::settings::normalize_starred(&settings.starred_senders);
         settings.check_every = settings.check_every.clamp(10, 3600);
         settings.undo_send = settings.undo_send.min(30);
@@ -1419,16 +1422,20 @@ mod tests {
         from.star_sender("bo@example.com", 6, &[]).unwrap();
         let text = export(&from, BTreeMap::new()).unwrap();
 
-        let mut into = Settings::default();
+        let mut into = Settings {
+            starred_senders_on: true,
+            ..Settings::default()
+        };
         into.star_sender("ana@example.com", 9, &[]).unwrap();
+        let before = chrono::Utc::now().timestamp_millis();
         Backup::read(&text).unwrap().apply(&mut into);
-        assert!(into.starred_senders_on);
-        let kept: Vec<_> = into
-            .starred_senders
-            .iter()
-            .map(|s| (s.address.as_str(), s.since_ms))
-            .collect();
-        assert_eq!(kept, [("ana@example.com", 9), ("bo@example.com", 6)]);
+        let [ana, bo] = &into.starred_senders[..] else {
+            panic!("{:?}", into.starred_senders);
+        };
+        assert_eq!((ana.address.as_str(), ana.since_ms), ("ana@example.com", 9));
+        // New on this device: nothing already in its mailboxes is theirs to star.
+        assert_eq!(bo.address, "bo@example.com");
+        assert!(bo.since_ms >= before, "{}", bo.since_ms);
     }
 
     #[test]

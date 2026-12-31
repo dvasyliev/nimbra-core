@@ -2225,7 +2225,7 @@ impl Preferences {
             .as_deref()
             .and_then(crate::notes::note_color);
         settings.hide_row_notes = self.hide_row_notes;
-        settings.starred_senders_on = self.starred_senders_on;
+        settings.set_starred_senders_on(self.starred_senders_on, crate::engine::now_ms());
     }
 }
 

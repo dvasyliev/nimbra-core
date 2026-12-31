@@ -3,18 +3,12 @@
 //! `Preferences::starred_senders_on`. Blocking a sender takes them off it, and undoing
 //! that puts them back.
 
-use std::sync::Mutex;
-
 use nimbra_core::mail;
 use nimbra_core::settings::StarredSender;
 
 use crate::engine::{Engine, locked, now_ms};
 use crate::error::{NimbraError, Result};
 use crate::types::StarredSenderEntry;
-
-/// The starred senders blocking took off the list, by account, to put back on Undo (account
-/// ids are never used twice).
-static TAKEN_BY_BLOCK: Mutex<Vec<(String, StarredSenderEntry)>> = Mutex::new(Vec::new());
 
 #[uniffi::export]
 impl Engine {
@@ -77,33 +71,32 @@ impl Engine {
 }
 
 impl Engine {
-    /// A blocked sender leaves the list, kept until the block is undone.
+    /// A blocked sender leaves the list, kept until the block is undone. Disk.
     pub(crate) fn unstar_blocked(&self, account_id: &str, address: &str) -> Result<()> {
-        if !self.is_starred_sender(address.into()) {
+        let address = mail::address_of(address);
+        if !self.is_starred_sender(address.clone()) {
             return Ok(());
         }
-        if let Some(gone) = self.unstar_sender(address.into())? {
-            locked(&TAKEN_BY_BLOCK).push((account_id.into(), gone));
-        }
-        Ok(())
+        self.change_settings(|settings| {
+            settings.unstar_blocked(account_id, &address);
+            Ok(())
+        })
     }
 
-    /// Unblocked, the sender `unstar_blocked` took off is on the list again.
+    /// Unblocked, the sender `unstar_blocked` took off is on the list again. Disk.
     pub(crate) fn restar_unblocked(&self, account_id: &str, address: &str) -> Result<()> {
-        let back = {
-            let mut taken = locked(&TAKEN_BY_BLOCK);
-            let at = taken.iter().position(|(account, sender)| {
-                account == account_id
-                    && sender
-                        .address
-                        .eq_ignore_ascii_case(&mail::address_of(address))
-            });
-            at.map(|at| taken.remove(at).1)
-        };
-        match back {
-            Some(sender) => self.restore_starred_sender(sender),
-            None => Ok(()),
+        let address = mail::address_of(address);
+        let taken = locked(&self.settings)
+            .starred_blocked
+            .iter()
+            .any(|b| b.account == account_id && b.sender.address.eq_ignore_ascii_case(&address));
+        if !taken {
+            return Ok(());
         }
+        self.change_settings(|settings| {
+            settings.restar_unblocked(account_id, &address);
+            Ok(())
+        })
     }
 }
 
@@ -193,5 +186,70 @@ mod tests {
         engine.undo_sender_answer(id, address.into()).unwrap();
         assert_eq!(engine.starred_senders(), since);
         engine.unstar_sender(address.into()).unwrap();
+    }
+
+    fn switch(engine: &Engine, on: bool) {
+        let mut preferences = engine.preferences();
+        preferences.starred_senders_on = on;
+        engine.set_preferences(preferences).unwrap();
+    }
+
+    #[test]
+    fn mail_that_came_while_off_gets_no_star_when_on_again() {
+        let _held = locked(&PREFERENCES);
+        let engine = engine();
+        let (id, fake) = fake_account(&engine, "toggles@example.org");
+        let address = "gap@example.com";
+        switch(&engine, true);
+        engine
+            .restore_starred_sender(StarredSenderEntry {
+                address: address.into(),
+                since_ms: 1,
+            })
+            .unwrap();
+        engine.sweep_filters(id.clone()).unwrap();
+        switch(&engine, false);
+        let hour_ago = now_ms() - 60 * 60 * 1000;
+        fake.add(Fake::thread("gap", &["INBOX", "UNREAD"], hour_ago));
+        switch(&engine, true);
+        engine.sweep_filters(id).unwrap();
+        assert!(!fake.labels_of("gap").contains(&"STARRED".into()));
+
+        engine.unstar_sender(address.into()).unwrap();
+        switch(&engine, false);
+    }
+
+    #[test]
+    fn undoing_a_block_after_a_restart_puts_the_sender_back() {
+        let _held = locked(&PREFERENCES);
+        let engine = engine();
+        let (id, _fake) = fake_account(&engine, "restarts@example.org");
+        let address = "later@example.com";
+        engine.star_sender(address.into()).unwrap();
+        engine
+            .block_sender(id.clone(), address.into(), None, Mailbox::Inbox)
+            .unwrap();
+        // A restart keeps only what the settings file holds.
+        let file = serde_json::to_string(&*locked(&engine.settings)).unwrap();
+        *locked(&engine.settings) = serde_json::from_str(&file).unwrap();
+        engine.unblock_sender(id, address.into(), None).unwrap();
+        assert!(listed(&engine, address));
+        engine.unstar_sender(address.into()).unwrap();
+    }
+
+    #[test]
+    fn a_sender_removed_by_hand_after_a_block_stays_removed_on_unblock() {
+        let _held = locked(&PREFERENCES);
+        let engine = engine();
+        let (id, _fake) = fake_account(&engine, "removes@example.org");
+        let address = "gone@example.com";
+        engine.star_sender(address.into()).unwrap();
+        engine
+            .block_sender(id.clone(), address.into(), None, Mailbox::Inbox)
+            .unwrap();
+        engine.star_sender(address.into()).unwrap();
+        engine.unstar_sender(address.into()).unwrap();
+        engine.unblock_sender(id, address.into(), None).unwrap();
+        assert!(!listed(&engine, address));
     }
 }

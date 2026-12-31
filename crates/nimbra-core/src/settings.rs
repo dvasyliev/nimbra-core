@@ -21,6 +21,13 @@ pub struct StarredSender {
     pub since_ms: i64,
 }
 
+/// A starred sender taken off the list by blocking them in one account.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockedStar {
+    pub account: String,
+    pub sender: StarredSender,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -91,6 +98,10 @@ pub struct Settings {
     /// at most `MAX_STARRED_SENDERS`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub starred_senders: Vec<StarredSender>,
+    /// The senders blocking took off `starred_senders`, to put back on Undo. Never in a
+    /// backup.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub starred_blocked: Vec<BlockedStar>,
     /// In dark theme, give light emails a dark page in the original view.
     pub dark_emails: bool,
     /// Light, dark, or follow the system.
@@ -1623,6 +1634,7 @@ impl Default for Settings {
             images_from: Vec::new(),
             starred_senders_on: false,
             starred_senders: Vec::new(),
+            starred_blocked: Vec::new(),
             dark_emails: true,
             theme: ThemeChoice::System,
             theme_colors: ThemeColors::Nimbra,
@@ -1851,6 +1863,7 @@ impl Settings {
         if crate::grouping::is_own(&address, own) {
             bail!("Your own address cannot be a starred sender.");
         }
+        self.drop_blocked_star(&address);
         if self.is_starred_sender(&address) {
             return Ok(false);
         }
@@ -1868,6 +1881,7 @@ impl Settings {
     /// (`restore_starred_sender`).
     pub fn forget_starred_sender(&mut self, address: &str) -> Option<StarredSender> {
         let address = crate::remote_images::entry(address, false)?;
+        self.drop_blocked_star(&address);
         let at = self
             .starred_senders
             .iter()
@@ -1882,6 +1896,44 @@ impl Settings {
         {
             self.starred_senders.push(sender);
         }
+    }
+
+    /// Turns Starred senders on or off, as every switch must: turned on, each sender is
+    /// starred from `now_ms`, so mail that came while off gets no star.
+    pub fn set_starred_senders_on(&mut self, on: bool, now_ms: i64) {
+        if on && !self.starred_senders_on {
+            for sender in &mut self.starred_senders {
+                sender.since_ms = now_ms;
+            }
+        }
+        self.starred_senders_on = on;
+    }
+
+    /// A sender blocked in `account` leaves the starred senders, kept until the block is
+    /// undone (`restar_unblocked`) or the user stars or removes them.
+    pub fn unstar_blocked(&mut self, account: &str, address: &str) {
+        if let Some(sender) = self.forget_starred_sender(address) {
+            self.starred_blocked.push(BlockedStar {
+                account: account.into(),
+                sender,
+            });
+        }
+    }
+
+    /// Unblocked in `account`, the sender `unstar_blocked` took off is on the list again.
+    pub fn restar_unblocked(&mut self, account: &str, address: &str) {
+        let at = self
+            .starred_blocked
+            .iter()
+            .position(|b| b.account == account && b.sender.address.eq_ignore_ascii_case(address));
+        if let Some(at) = at {
+            let taken = self.starred_blocked.remove(at);
+            self.restore_starred_sender(taken.sender);
+        }
+    }
+
+    fn drop_blocked_star(&mut self, address: &str) {
+        self.starred_blocked.retain(|b| b.sender.address != address);
     }
 
     /// Whether `address` is on the starred senders, in any case (whatever
