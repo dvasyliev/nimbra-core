@@ -4,6 +4,10 @@ Changes to the mail engine (the `nimbra-core` crate) and its Swift API (the `Nim
 
 ## [Unreleased]
 
+### Added
+
+- **Starred senders.** New mail of the senders on the list gets a star, on the server, as it arrives and in the catch-up after the app was closed (`blocking::screen`, `filters::sweep`), unless it failed DMARC. Off unless turned on, one list for every account of the device, at most 500 addresses, in backups. New: `Settings::starred_senders_on`, `starred_senders`, `StarredSender`, `star_sender`, `forget_starred_sender`, `restore_starred_sender`, `is_starred_sender`; `Preferences.starredSendersOn`, `Engine::starred_senders`, `star_sender`, `unstar_sender`, `restore_starred_sender`, `is_starred_sender`, `StarredSenderEntry`. Blocking a sender takes them off the list, and undoing the block puts them back. **Breaking** for code that builds `Settings` field by field.
+
 ## [0.1.149] - 2027-01-01
 
 ### Fixed
@@ -35,7 +39,6 @@ Changes to the mail engine (the `nimbra-core` crate) and its Swift API (the `Nim
 
 ### Added
 
-- **Starred senders.** New mail of the senders on the list gets a star, on the server, as it arrives and in the catch-up after the app was closed (`blocking::screen`, `filters::sweep`), unless it failed DMARC. Off unless turned on, one list for every account of the device, at most 500 addresses, in backups. New: `Settings::starred_senders_on`, `starred_senders`, `StarredSender`, `star_sender`, `forget_starred_sender`, `restore_starred_sender`, `is_starred_sender`; `Preferences.starredSendersOn`, `Engine::starred_senders`, `star_sender`, `unstar_sender`, `restore_starred_sender`, `is_starred_sender`, `StarredSenderEntry`. Blocking a sender takes them off the list, and undoing the block puts them back. **Breaking** for code that builds `Settings` field by field.
 - **Phone links in mail reach the reader.** `rich::Span` and `TextSpan` have a new field `phone`: the `tel:` or `sms:` link of a piece of text, as the email wrote it. It is apart from `link`, so an app that opens every `link` does nothing new until it reads `phone`, and it is to show the number and ask first. Links with `*` or `#`, plain or encoded, are left out: they can change a phone's settings. **Breaking** for code that builds a `rich::Span` as a struct literal: add `phone: None`. Mail kept before has none until it is read again. Thanks, [corentinclichy](https://github.com/corentinclichy).
 - **A Gmail account takes a message from another account.** `Provider::import_message` now works for accounts signed in with Google: `messages.insert` with the label, UNREAD and STARRED, dated by the message's Date header, in the thread of the message it answers when the mailbox has that one. Gmail keeps a message once, so the same message already in the mailbox (not in Spam or Trash) gets the label instead of a second copy. It is not told as new mail. A whole message is now read up to Gmail's largest size (`download` with `ORIGINAL` stopped at 10 MB). Thanks, [kurrat](https://github.com/kurrat).
 - **A JMAP account takes a message from another account.** `Provider::import_message` now works over JMAP too (Fastmail, Stalwart): the message is uploaded and imported into the mailbox with `$seen`, `$flagged` and `receivedAt` as it was read, starred and received. The mailbox is looked in first, also by sender and subject for servers that do not search the Message-ID, and what is found is compared whole, so asking again makes no second copy. Where the server keeps one copy of a message in the account (`alreadyExists`), that one is put in the mailbox too, out of Trash and Spam. It is not told as new mail. A shared account's mailbox refuses with `OtherMailbox`. Thanks, [kurrat](https://github.com/kurrat).
