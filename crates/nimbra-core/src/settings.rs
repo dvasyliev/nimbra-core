@@ -6,8 +6,20 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
+
+/// The most starred senders kept.
+pub const MAX_STARRED_SENDERS: usize = 500;
+
+/// A sender whose new mail is starred (`Settings::starred_senders`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StarredSender {
+    /// Their address, in lower case.
+    pub address: String,
+    /// When they were added (ms since the epoch): mail that came before is left as it is.
+    pub since_ms: i64,
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -72,6 +84,13 @@ pub struct Settings {
     /// Senders whose remote images load although `load_images` is off: addresses and
     /// domains in lower case (`remote_images`), for messages that passed DMARC.
     pub images_from: Vec<String>,
+    /// Whether new mail of the `starred_senders` gets a star (`filters`), and the apps
+    /// show what goes with it.
+    pub starred_senders_on: bool,
+    /// The senders whose new mail is starred, one list for every account, of this device:
+    /// at most `MAX_STARRED_SENDERS`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub starred_senders: Vec<StarredSender>,
     /// In dark theme, give light emails a dark page in the original view.
     pub dark_emails: bool,
     /// Light, dark, or follow the system.
@@ -1602,6 +1621,8 @@ impl Default for Settings {
             load_images: true,
             reader_images: true,
             images_from: Vec::new(),
+            starred_senders_on: false,
+            starred_senders: Vec::new(),
             dark_emails: true,
             theme: ThemeChoice::System,
             theme_colors: ThemeColors::Nimbra,
@@ -1818,6 +1839,56 @@ impl Settings {
     pub fn stop_loading_images(&mut self, address: &str) {
         self.images_from
             .retain(|e| !crate::remote_images::listed(std::slice::from_ref(e), address));
+    }
+
+    /// Puts `address` on the starred senders, from `now_ms` on: whether it was not there
+    /// yet. Refused for what is no address, one of the user's `own` (`grouping::is_own`),
+    /// and when the list is full.
+    pub fn star_sender(&mut self, address: &str, now_ms: i64, own: &[String]) -> Result<bool> {
+        let Some(address) = crate::remote_images::entry(address, false) else {
+            bail!("That is not an email address.");
+        };
+        if crate::grouping::is_own(&address, own) {
+            bail!("Your own address cannot be a starred sender.");
+        }
+        if self.is_starred_sender(&address) {
+            return Ok(false);
+        }
+        if self.starred_senders.len() >= MAX_STARRED_SENDERS {
+            bail!("At most {MAX_STARRED_SENDERS} senders can be starred.");
+        }
+        self.starred_senders.push(StarredSender {
+            address,
+            since_ms: now_ms,
+        });
+        Ok(true)
+    }
+
+    /// Takes `address` off the starred senders: what was there, to put back
+    /// (`restore_starred_sender`).
+    pub fn forget_starred_sender(&mut self, address: &str) -> Option<StarredSender> {
+        let address = crate::remote_images::entry(address, false)?;
+        let at = self
+            .starred_senders
+            .iter()
+            .position(|s| s.address == address)?;
+        Some(self.starred_senders.remove(at))
+    }
+
+    /// Puts back a sender `forget_starred_sender` took off, starred since when it was.
+    pub fn restore_starred_sender(&mut self, sender: StarredSender) {
+        if !self.is_starred_sender(&sender.address)
+            && self.starred_senders.len() < MAX_STARRED_SENDERS
+        {
+            self.starred_senders.push(sender);
+        }
+    }
+
+    /// Whether `address` is on the starred senders, in any case (whatever
+    /// `starred_senders_on` says).
+    pub fn is_starred_sender(&self, address: &str) -> bool {
+        crate::remote_images::entry(address, false)
+            .is_some_and(|address| self.starred_senders.iter().any(|s| s.address == address))
     }
 
     /// The sources of sender pictures that are on, in order.
@@ -2634,6 +2705,7 @@ impl Settings {
         self.migrate_spaces();
         self.avatar_sources = crate::avatars::normalize(&self.avatar_sources);
         self.images_from = crate::remote_images::normalize(&self.images_from);
+        self.starred_senders = normalize_starred(&self.starred_senders);
         self.signatures
             .iter_mut()
             .for_each(Signature::inline_picture);
@@ -2657,6 +2729,21 @@ impl Settings {
         }
         self.signature.clear();
     }
+}
+
+/// The starred senders as kept: each an address in lower case, once, at most
+/// `MAX_STARRED_SENDERS`.
+pub(crate) fn normalize_starred(senders: &[StarredSender]) -> Vec<StarredSender> {
+    let mut kept = Settings::default();
+    for sender in senders {
+        if let Some(address) = crate::remote_images::entry(&sender.address, false) {
+            kept.restore_starred_sender(StarredSender {
+                address,
+                since_ms: sender.since_ms,
+            });
+        }
+    }
+    kept.starred_senders
 }
 
 fn path() -> Option<PathBuf> {
@@ -4979,6 +5066,52 @@ mod tests {
         let read = from_file(&serde_json::to_vec(&file).unwrap()).unwrap();
         assert_eq!(order(&read), ["a", "j"]);
         assert!(read.accounts[0].jmap.is_none());
+    }
+
+    #[test]
+    fn a_starred_sender_is_kept_once_in_lower_case_and_never_ones_own() {
+        let own = ["me@gmail.com".to_string()];
+        let mut settings = Settings::default();
+        assert!(!settings.starred_senders_on);
+        assert!(settings.star_sender(" Ana@Example.com ", 5, &own).unwrap());
+        assert!(!settings.star_sender("ana@example.com", 9, &own).unwrap());
+        assert_eq!(settings.starred_senders, [starred("ana@example.com", 5)]);
+        assert!(settings.is_starred_sender("ANA@example.com"));
+        for refused in ["me@gmail.com", "m.e+shop@googlemail.com", "not an address"] {
+            assert!(settings.star_sender(refused, 9, &own).is_err(), "{refused}");
+        }
+
+        let gone = settings.forget_starred_sender("Ana@example.com").unwrap();
+        assert!(!settings.is_starred_sender("ana@example.com"));
+        assert_eq!(settings.forget_starred_sender("ana@example.com"), None);
+        settings.restore_starred_sender(gone.clone());
+        settings.restore_starred_sender(gone);
+        assert_eq!(settings.starred_senders, [starred("ana@example.com", 5)]);
+    }
+
+    #[test]
+    fn at_most_500_senders_are_starred() {
+        let mut settings = Settings::default();
+        for n in 0..MAX_STARRED_SENDERS {
+            let address = format!("p{n}@example.com");
+            assert!(settings.star_sender(&address, 1, &[]).unwrap());
+        }
+        assert!(settings.star_sender("one@example.com", 1, &[]).is_err());
+        assert!(!settings.star_sender("p0@example.com", 1, &[]).unwrap());
+        assert_eq!(settings.starred_senders.len(), 500);
+    }
+
+    #[test]
+    fn settings_from_before_starred_senders_are_read() {
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert!(!old.starred_senders_on && old.starred_senders.is_empty());
+    }
+
+    fn starred(address: &str, since_ms: i64) -> StarredSender {
+        StarredSender {
+            address: address.into(),
+            since_ms,
+        }
     }
 
     #[test]

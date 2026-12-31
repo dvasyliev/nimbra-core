@@ -567,6 +567,8 @@ preferences! {
     load_images: bool,
     reader_images: bool,
     images_from: Vec<String>,
+    starred_senders_on: bool,
+    starred_senders: Vec<crate::settings::StarredSender>,
     dark_emails: bool,
     theme: ThemeChoice,
     theme_colors: ThemeColors,
@@ -598,7 +600,18 @@ preferences! {
 impl Preferences {
     /// Puts these preferences in `settings`, each held to what Settings offers.
     fn put(&self, settings: &mut Settings) {
+        let starred = settings.starred_senders.clone();
         self.copy(settings);
+        // One starred here already stays starred since when it was.
+        for sender in &mut settings.starred_senders {
+            if let Some(here) = starred
+                .iter()
+                .find(|s| s.address.eq_ignore_ascii_case(&sender.address))
+            {
+                sender.since_ms = here.since_ms;
+            }
+        }
+        settings.starred_senders = crate::settings::normalize_starred(&settings.starred_senders);
         settings.check_every = settings.check_every.clamp(10, 3600);
         settings.undo_send = settings.undo_send.min(30);
         settings.interface_zoom = ZOOM_STEPS
@@ -757,6 +770,7 @@ pub fn only_accounts(settings: &Settings, ids: &[&str]) -> Settings {
     only.spaces.retain(|space| used.contains(&space.id));
     if !left_out.is_empty() {
         only.images_from.clear();
+        only.starred_senders.clear();
         // The names of labels folded or put in order in the sidebar: All inboxes keeps every
         // account's by name alone, so which are whose is not known.
         // Any other key with something after a colon may be about an account left out.
@@ -1396,6 +1410,28 @@ mod tests {
     }
 
     #[test]
+    fn starred_senders_come_back_and_keep_when_they_were_starred_here() {
+        let mut from = Settings {
+            starred_senders_on: true,
+            ..Settings::default()
+        };
+        from.star_sender("ana@example.com", 5, &[]).unwrap();
+        from.star_sender("bo@example.com", 6, &[]).unwrap();
+        let text = export(&from, BTreeMap::new()).unwrap();
+
+        let mut into = Settings::default();
+        into.star_sender("ana@example.com", 9, &[]).unwrap();
+        Backup::read(&text).unwrap().apply(&mut into);
+        assert!(into.starred_senders_on);
+        let kept: Vec<_> = into
+            .starred_senders
+            .iter()
+            .map(|s| (s.address.as_str(), s.since_ms))
+            .collect();
+        assert_eq!(kept, [("ana@example.com", 9), ("bo@example.com", 6)]);
+    }
+
+    #[test]
     fn an_account_left_out_leaves_nothing_in_the_file() {
         let mut from = set_up();
         from.signatures.last_mut().unwrap().html = "<p>Shared by Ana</p>".into();
@@ -1420,8 +1456,12 @@ mod tests {
         from.sidebar_order
             .insert("labels:every".into(), vec!["Ana3".into()]);
         from.images_from = vec!["friend.of.ana@example.net".into()];
+        from.starred_senders_on = true;
+        from.star_sender("friend.of.ana@example.net", 5, &[])
+            .unwrap();
         let only = only_accounts(&from, &["b1"]);
         assert!(only.images_from.is_empty());
+        assert!(only.starred_senders.is_empty());
         assert_eq!(
             only.collapsed,
             ["mailbox", "fold:labels:b1:Work", "inbox:labels:b1"]
@@ -1448,6 +1488,7 @@ mod tests {
         let all = only_accounts(&from, &["", "b1"]);
         assert_eq!(all.signatures.len(), 2);
         assert_eq!(all.images_from, from.images_from);
+        assert_eq!(all.starred_senders, from.starred_senders);
         assert_eq!(all.collapsed, from.collapsed);
         assert_eq!(all.sidebar_order, from.sidebar_order);
     }
