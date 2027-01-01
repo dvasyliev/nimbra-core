@@ -13148,6 +13148,11 @@ public struct Preferences: Equatable, Hashable {
      * turned on. The list is not part of the preferences: saving these leaves it.
      */
     public var starredSendersOn: Bool
+    /**
+     * Collapse starred emails: the Starred section shows only its newest conversations.
+     * Off unless turned on.
+     */
+    public var collapseStarred: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -13241,7 +13246,11 @@ public struct Preferences: Equatable, Hashable {
         /**
          * New mail of the starred senders gets a star (`Engine::starred_senders`). Off unless
          * turned on. The list is not part of the preferences: saving these leaves it.
-         */starredSendersOn: Bool = false) {
+         */starredSendersOn: Bool = false, 
+        /**
+         * Collapse starred emails: the Starred section shows only its newest conversations.
+         * Off unless turned on.
+         */collapseStarred: Bool = false) {
         self.notifications = notifications
         self.originalView = originalView
         self.loadImages = loadImages
@@ -13269,6 +13278,7 @@ public struct Preferences: Equatable, Hashable {
         self.noteColor = noteColor
         self.hideRowNotes = hideRowNotes
         self.starredSendersOn = starredSendersOn
+        self.collapseStarred = collapseStarred
     }
 
     
@@ -13313,7 +13323,8 @@ public struct FfiConverterTypePreferences: FfiConverterRustBuffer {
                 groupBySender: FfiConverterBool.read(from: &buf), 
                 noteColor: FfiConverterOptionString.read(from: &buf), 
                 hideRowNotes: FfiConverterBool.read(from: &buf), 
-                starredSendersOn: FfiConverterBool.read(from: &buf)
+                starredSendersOn: FfiConverterBool.read(from: &buf), 
+                collapseStarred: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -13345,6 +13356,7 @@ public struct FfiConverterTypePreferences: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.noteColor, into: &buf)
         FfiConverterBool.write(value.hideRowNotes, into: &buf)
         FfiConverterBool.write(value.starredSendersOn, into: &buf)
+        FfiConverterBool.write(value.collapseStarred, into: &buf)
     }
 }
 

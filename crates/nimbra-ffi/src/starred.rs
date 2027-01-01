@@ -158,6 +158,22 @@ mod tests {
     }
 
     #[test]
+    fn collapsing_the_starred_section_is_a_preference_of_its_own() {
+        let _held = locked(&PREFERENCES);
+        let engine = engine();
+        let mut preferences = engine.preferences();
+        assert!(!preferences.collapse_starred, "off at first");
+        preferences.collapse_starred = true;
+        engine.set_preferences(preferences.clone()).unwrap();
+        assert!(engine.preferences().collapse_starred);
+        assert!(!engine.preferences().starred_senders_on);
+
+        preferences.collapse_starred = false;
+        engine.set_preferences(preferences).unwrap();
+        assert!(!engine.preferences().collapse_starred);
+    }
+
+    #[test]
     fn blocking_takes_a_sender_off_the_list_and_undoing_it_puts_them_back() {
         let _held = locked(&PREFERENCES);
         let engine = engine();

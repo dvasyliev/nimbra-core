@@ -1301,6 +1301,10 @@ pub struct Preferences {
     /// turned on. The list is not part of the preferences: saving these leaves it.
     #[uniffi(default = false)]
     pub starred_senders_on: bool,
+    /// Collapse starred emails: the Starred section shows only its newest conversations.
+    /// Off unless turned on.
+    #[uniffi(default = false)]
+    pub collapse_starred: bool,
 }
 
 /// The size of mail text in the reader, from smallest to largest. The Mac draws them at
@@ -2181,6 +2185,7 @@ impl From<&settings::Settings> for Preferences {
             note_color: settings.note_color.map(crate::notes::hex),
             hide_row_notes: settings.hide_row_notes,
             starred_senders_on: settings.starred_senders_on,
+            collapse_starred: settings.collapse_starred,
         }
     }
 }
@@ -2226,6 +2231,7 @@ impl Preferences {
             .and_then(crate::notes::note_color);
         settings.hide_row_notes = self.hide_row_notes;
         settings.set_starred_senders_on(self.starred_senders_on, crate::engine::now_ms());
+        settings.collapse_starred = self.collapse_starred;
     }
 }
 

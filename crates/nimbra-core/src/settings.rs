@@ -102,6 +102,9 @@ pub struct Settings {
     /// backup.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub starred_blocked: Vec<BlockedStar>,
+    /// Collapse starred emails: the Starred section shows only its newest conversations.
+    /// The apps decide how many.
+    pub collapse_starred: bool,
     /// In dark theme, give light emails a dark page in the original view.
     pub dark_emails: bool,
     /// Light, dark, or follow the system.
@@ -1635,6 +1638,7 @@ impl Default for Settings {
             starred_senders_on: false,
             starred_senders: Vec::new(),
             starred_blocked: Vec::new(),
+            collapse_starred: false,
             dark_emails: true,
             theme: ThemeChoice::System,
             theme_colors: ThemeColors::Nimbra,

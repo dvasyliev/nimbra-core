@@ -569,6 +569,7 @@ preferences! {
     images_from: Vec<String>,
     starred_senders_on: bool,
     starred_senders: Vec<crate::settings::StarredSender>,
+    collapse_starred: bool,
     dark_emails: bool,
     theme: ThemeChoice,
     theme_colors: ThemeColors,
@@ -1436,6 +1437,19 @@ mod tests {
         // New on this device: nothing already in its mailboxes is theirs to star.
         assert_eq!(bo.address, "bo@example.com");
         assert!(bo.since_ms >= before, "{}", bo.since_ms);
+    }
+
+    #[test]
+    fn collapsing_the_starred_section_comes_back_on_its_own() {
+        let from = Settings {
+            collapse_starred: true,
+            ..Settings::default()
+        };
+        let mut into = Settings::default();
+        assert!(!into.collapse_starred, "off at first");
+        round_trip(&from, &mut into);
+        assert!(into.collapse_starred);
+        assert!(!into.starred_senders_on);
     }
 
     #[test]

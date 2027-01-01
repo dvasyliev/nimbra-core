@@ -17154,6 +17154,12 @@ data class Preferences (
      * turned on. The list is not part of the preferences: saving these leaves it.
      */
     var `starredSendersOn`: kotlin.Boolean = false 
+    , 
+    /**
+     * Collapse starred emails: the Starred section shows only its newest conversations.
+     * Off unless turned on.
+     */
+    var `collapseStarred`: kotlin.Boolean = false 
     
 ){
     
@@ -17197,6 +17203,7 @@ public object FfiConverterTypePreferences: FfiConverterRustBuffer<Preferences> {
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -17227,7 +17234,8 @@ public object FfiConverterTypePreferences: FfiConverterRustBuffer<Preferences> {
             FfiConverterBoolean.allocationSize(value.`groupBySender`) +
             FfiConverterOptionalString.allocationSize(value.`noteColor`) +
             FfiConverterBoolean.allocationSize(value.`hideRowNotes`) +
-            FfiConverterBoolean.allocationSize(value.`starredSendersOn`)
+            FfiConverterBoolean.allocationSize(value.`starredSendersOn`) +
+            FfiConverterBoolean.allocationSize(value.`collapseStarred`)
     )
 
     override fun write(value: Preferences, buf: ByteBuffer) {
@@ -17258,6 +17266,7 @@ public object FfiConverterTypePreferences: FfiConverterRustBuffer<Preferences> {
             FfiConverterOptionalString.write(value.`noteColor`, buf)
             FfiConverterBoolean.write(value.`hideRowNotes`, buf)
             FfiConverterBoolean.write(value.`starredSendersOn`, buf)
+            FfiConverterBoolean.write(value.`collapseStarred`, buf)
     }
 }
 
