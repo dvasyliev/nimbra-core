@@ -1867,7 +1867,7 @@ impl Settings {
         if self.is_starred_sender(&address) {
             return Ok(false);
         }
-        if self.starred_senders.len() >= MAX_STARRED_SENDERS {
+        if self.starred_places() >= MAX_STARRED_SENDERS {
             bail!("At most {MAX_STARRED_SENDERS} senders can be starred.");
         }
         self.starred_senders.push(StarredSender {
@@ -1893,7 +1893,7 @@ impl Settings {
     pub fn restore_starred_sender(&mut self, sender: StarredSender) {
         if starred_entry(&sender.address).is_some()
             && !self.is_starred_sender(&sender.address)
-            && self.starred_senders.len() < MAX_STARRED_SENDERS
+            && self.starred_places() < MAX_STARRED_SENDERS
         {
             self.starred_senders.push(sender);
         }
@@ -1932,6 +1932,12 @@ impl Settings {
             let taken = self.starred_blocked.remove(at);
             self.restore_starred_sender(taken.sender);
         }
+    }
+
+    /// The places taken of `MAX_STARRED_SENDERS`: a blocked sender keeps theirs, so that
+    /// undoing the block always has room for them.
+    fn starred_places(&self) -> usize {
+        self.starred_senders.len() + self.starred_blocked.len()
     }
 
     fn drop_blocked_star(&mut self, address: &str) {
@@ -5155,6 +5161,20 @@ mod tests {
         settings.restore_starred_sender(gone.clone());
         settings.restore_starred_sender(gone);
         assert_eq!(settings.starred_senders, [starred("ana@example.com", 5)]);
+    }
+
+    #[test]
+    fn a_blocked_starred_sender_keeps_their_place_in_a_full_list() {
+        let mut settings = Settings::default();
+        for n in 0..MAX_STARRED_SENDERS {
+            let address = format!("p{n}@example.com");
+            settings.star_sender(&address, 1, &[]).unwrap();
+        }
+        settings.unstar_blocked("a1", "p0@example.com");
+        assert!(settings.star_sender("new@example.com", 2, &[]).is_err());
+        settings.restar_unblocked("a1", "p0@example.com");
+        assert!(settings.is_starred_sender("p0@example.com"));
+        assert_eq!(settings.starred_senders.len(), MAX_STARRED_SENDERS);
     }
 
     #[test]
